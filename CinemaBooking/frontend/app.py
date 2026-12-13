@@ -211,7 +211,7 @@ st.markdown('<div class="main-title">Cinema Booking</div>', unsafe_allow_html=Tr
 st.markdown('<div class="main-subtitle">Система бронирования мест в кинотеатре</div>', unsafe_allow_html=True)
 
 
-# ---------------- API ----------------
+
 
 def api_get(endpoint):
     response = requests.get(f"{API_URL}{endpoint}", timeout=5)
@@ -246,7 +246,6 @@ def section(label, title):
     )
 
 
-# ---------------- Подключение ----------------
 
 try:
     api_get("/health")
@@ -266,7 +265,7 @@ if not sessions:
     st.stop()
 
 
-# ---------------- Шаг 1 ----------------
+
 
 section("Шаг 1", "Выберите фильм")
 
@@ -282,7 +281,7 @@ selected_movie = st.selectbox(
 movie_sessions = [item for item in sessions if item["movie"] == selected_movie]
 
 
-# ---------------- Шаг 2 ----------------
+
 
 section("Шаг 2", "Выберите сеанс")
 
@@ -308,7 +307,7 @@ col3.metric("Базовая цена", f'{current_session["base_price"]:.0f} ₽
 st.divider()
 
 
-# ---------------- Места ----------------
+
 
 try:
     seats = api_get(f"/sessions/{session_id}/seats")
@@ -316,8 +315,6 @@ except Exception as error:
     st.error(f"Ошибка получения мест: {error}")
     st.stop()
 
-
-# ---------------- Шаг 3 ----------------
 
 section("Шаг 3", "Выберите место")
 
@@ -402,7 +399,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# ---------------- Шаг 4 ----------------
 
 selected_seat = st.session_state[selection_key]
 
@@ -445,7 +441,6 @@ else:
             st.error(f"Не удалось создать бронирование: {error}")
 
 
-# ---------------- Мои бронирования ----------------
 
 st.divider()
 section("История", "Мои бронирования")
