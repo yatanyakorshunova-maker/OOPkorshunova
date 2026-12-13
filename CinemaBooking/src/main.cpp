@@ -1,4 +1,3 @@
-
 #include "models/Movie.h"
 #include "models/Hall.h"
 #include "models/StandardSeat.h"
@@ -13,16 +12,17 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <map>
 
 using json = nlohmann::json;
 
-// Отправка JSON-ответа
+// Все ответы API отправляются в формате JSON.
 void sendJson(httplib::Response& res, const json& data, int status = 200) {
     res.status = status;
     res.set_content(data.dump(4), "application/json; charset=utf-8");
 }
 
-// Создание JSON одного сеанса
+// Подготавливаем данные сеанса для отправки на frontend.
 json sessionToJson(const Session& session) {
     return {
         {"id", session.getId()},
@@ -35,11 +35,11 @@ json sessionToJson(const Session& session) {
     };
 }
 
-// Создание JSON всех мест зала
+// Передаём frontend информацию о местах и их доступности.
 json seatsToJson(const Session& session) {
     json result = json::array();
 
-    for (const auto& seat : session.getHall().getSeats()) {
+    for (const std::shared_ptr<Seat>& seat : session.getHall().getSeats()) {
         result.push_back({
             {"row", seat->getRow()},
             {"number", seat->getNumber()},
@@ -54,11 +54,11 @@ json seatsToJson(const Session& session) {
     return result;
 }
 
-// Создание JSON бронирования
+// В ответе о бронировании возвращаем сами билеты.
 json bookingToJson(const Booking& booking) {
     json tickets = json::array();
 
-    for (const auto& ticket : booking.getTickets()) {
+    for (const Ticket& ticket : booking.getTickets()) {
         tickets.push_back({
             {"ticket_id", ticket.getId()},
             {"session_id", ticket.getSessionId()},
@@ -75,12 +75,11 @@ json bookingToJson(const Booking& booking) {
     };
 }
 
-// Создание кинозала
+// В каждом зале пять рядов по восемь мест.
+// Последний ряд сделан VIP.
 std::shared_ptr<Hall> createHall(int id, const std::string& name) {
-    auto hall = std::make_shared<Hall>(id, name);
+    std::shared_ptr<Hall> hall = std::make_shared<Hall>(id, name);
 
-    // 5 рядов по 8 мест.
-    // Последний ряд — VIP.
     for (int row = 1; row <= 5; ++row) {
         for (int number = 1; number <= 8; ++number) {
             if (row == 5) {
@@ -103,32 +102,27 @@ int main() {
         BookingManager manager;
         std::mutex managerMutex;
 
-        // ---------------- ФИЛЬМЫ ----------------
-
-        auto interstellar = std::make_shared<Movie>(
+        // Список фильмов, которые сейчас есть в кинотеатре.
+        std::shared_ptr<Movie> interstellar = std::make_shared<Movie>(
             1, "Interstellar", "Sci-fi", 169
         );
 
-        auto dune = std::make_shared<Movie>(
+        std::shared_ptr<Movie> dune = std::make_shared<Movie>(
             2, "Dune: Part Two", "Sci-fi", 166
         );
 
-        auto inception = std::make_shared<Movie>(
+        std::shared_ptr<Movie> inception = std::make_shared<Movie>(
             3, "Inception", "Thriller", 148
         );
 
-        auto matrix = std::make_shared<Movie>(
+        std::shared_ptr<Movie> matrix = std::make_shared<Movie>(
             4, "The Matrix", "Action", 136
         );
 
-        // ---------------- ЗАЛЫ ----------------
+        std::shared_ptr<Hall> hall1 = createHall(1, "Hall 1");
+        std::shared_ptr<Hall> hall2 = createHall(2, "Hall 2");
 
-        auto hall1 = createHall(1, "Hall 1");
-        auto hall2 = createHall(2, "Hall 2");
-
-        // ---------------- СЕАНСЫ ----------------
-        // У каждого сеанса собственная занятость мест.
-
+        // Добавляем расписание. У каждого сеанса своя занятость мест.
         manager.addSession(std::make_shared<Session>(
             1, interstellar, hall1,
             "2026-12-20 12:00", 300.0
@@ -169,11 +163,12 @@ int main() {
             "2026-12-22 19:30", 300.0
         ));
 
-        // ---------------- HTTP API ----------------
+        // После создания сеансов загружаем старые бронирования из базы.
+        manager.restoreBookings();
 
         httplib::Server server;
 
-        // Проверка подключения
+        // Проверяем, что сервер запущен и отвечает на запросы.
         server.Get("/api/health",
             [](const httplib::Request&, httplib::Response& res) {
                 sendJson(res, {
@@ -183,14 +178,15 @@ int main() {
             }
         );
 
-        // Получение всех сеансов
+        // Frontend получает список всех сеансов.
         server.Get("/api/sessions",
             [&](const httplib::Request&, httplib::Response& res) {
                 std::lock_guard<std::mutex> lock(managerMutex);
 
                 json result = json::array();
 
-                for (const auto& entry : manager.getSessions()) {
+                for (const std::pair<const int, std::shared_ptr<Session>>& entry
+                     : manager.getSessions()) {
                     result.push_back(sessionToJson(*entry.second));
                 }
 
@@ -198,15 +194,18 @@ int main() {
             }
         );
 
-        // Получение мест конкретного сеанса
+        // По ID сеанса можно получить схему его зала.
         server.Get(R"(/api/sessions/(\d+)/seats)",
             [&](const httplib::Request& req, httplib::Response& res) {
                 std::lock_guard<std::mutex> lock(managerMutex);
 
                 int sessionId = std::stoi(req.matches[1]);
 
-                const auto& sessions = manager.getSessions();
-                auto it = sessions.find(sessionId);
+                const std::map<int, std::shared_ptr<Session>>& sessions =
+                    manager.getSessions();
+
+                std::map<int, std::shared_ptr<Session>>::const_iterator it =
+                    sessions.find(sessionId);
 
                 if (it == sessions.end()) {
                     sendJson(res, {{"error", "Session not found"}}, 404);
@@ -217,14 +216,15 @@ int main() {
             }
         );
 
-        // Получение всех бронирований
+        // Список уже созданных бронирований.
         server.Get("/api/bookings",
             [&](const httplib::Request&, httplib::Response& res) {
                 std::lock_guard<std::mutex> lock(managerMutex);
 
                 json result = json::array();
 
-                for (const auto& entry : manager.getBookings()) {
+                for (const std::pair<const int, Booking>& entry
+                     : manager.getBookings()) {
                     result.push_back(bookingToJson(entry.second));
                 }
 
@@ -232,7 +232,7 @@ int main() {
             }
         );
 
-        // Создание бронирования
+        // Создаём бронирование по выбранному сеансу и месту.
         server.Post("/api/bookings",
             [&](const httplib::Request& req, httplib::Response& res) {
                 try {
@@ -273,7 +273,7 @@ int main() {
             }
         );
 
-        // Отмена бронирования
+        // При отмене бронирования место снова становится свободным.
         server.Delete(R"(/api/bookings/(\d+))",
             [&](const httplib::Request& req, httplib::Response& res) {
                 try {
@@ -294,13 +294,10 @@ int main() {
             }
         );
 
-        std::cout << "====================================\n";
-        std::cout << "       CINEMA BOOKING SERVER        \n";
-        std::cout << "====================================\n";
+        std::cout << "Cinema booking server started\n";
         std::cout << "Films: 4\n";
         std::cout << "Sessions: 8\n";
-        std::cout << "Server: http://localhost:8080\n";
-        std::cout << "====================================\n";
+        std::cout << "Address: http://localhost:8080\n";
 
         if (!server.listen("0.0.0.0", 8080)) {
             std::cerr << "Failed to start server on port 8080\n";
