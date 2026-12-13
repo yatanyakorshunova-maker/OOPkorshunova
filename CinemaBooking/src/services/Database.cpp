@@ -1,14 +1,18 @@
 #include "services/Database.h"
+
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <stdexcept>
-#include <string>
 
+// При первом запуске создаём таблицы, если их ещё нет.
 Database::Database(const std::string& filename) {
     if (sqlite3_open(filename.c_str(), &db_) != SQLITE_OK) {
         std::string error = db_ ? sqlite3_errmsg(db_) : "Cannot open database";
-        if (db_) sqlite3_close(db_);
+
+        if (db_) {
+            sqlite3_close(db_);
+        }
+
         db_ = nullptr;
         throw std::runtime_error(error);
     }
@@ -41,6 +45,7 @@ Database::~Database() {
     }
 }
 
+// Общий метод для выполнения SQL-команд без получения результата.
 void Database::execute(const std::string& sql) {
     char* errorMessage = nullptr;
 
@@ -51,6 +56,8 @@ void Database::execute(const std::string& sql) {
     }
 }
 
+// Бронь и её билеты записываются в одной транзакции.
+// Так в базе не останется бронирования без билета при ошибке.
 void Database::saveBooking(const Booking& booking) {
     execute("BEGIN TRANSACTION;");
 
@@ -105,18 +112,22 @@ void Database::saveBooking(const Booking& booking) {
 
         execute("COMMIT;");
     } catch (...) {
+        // Если что-то пошло не так, отменяем все изменения этой транзакции.
         try {
             execute("ROLLBACK;");
         } catch (...) {
         }
+
         throw;
     }
 }
 
+// При отмене не удаляем запись, а меняем её статус.
 void Database::cancelBooking(int bookingId) {
     sqlite3_stmt* stmt = nullptr;
 
-    const char* sql = "UPDATE bookings SET active = 0 WHERE id = ? AND active = 1;";
+    const char* sql =
+        "UPDATE bookings SET active = 0 WHERE id = ? AND active = 1;";
 
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
         throw std::runtime_error(sqlite3_errmsg(db_));
@@ -138,6 +149,7 @@ void Database::cancelBooking(int bookingId) {
     }
 }
 
+// Загружаем билеты вместе со статусом их бронирования.
 std::vector<StoredTicket> Database::loadTickets() {
     std::vector<StoredTicket> result;
     sqlite3_stmt* stmt = nullptr;
