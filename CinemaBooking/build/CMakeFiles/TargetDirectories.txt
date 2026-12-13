@@ -1,3 +1,0 @@
-/home/tanya/Загрузки/CinemaBooking/build/CMakeFiles/CinemaBooking.dir
-/home/tanya/Загрузки/CinemaBooking/build/CMakeFiles/edit_cache.dir
-/home/tanya/Загрузки/CinemaBooking/build/CMakeFiles/rebuild_cache.dir
