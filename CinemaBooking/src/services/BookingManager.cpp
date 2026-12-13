@@ -1,10 +1,10 @@
-
 #include "services/BookingManager.h"
 
 #include <algorithm>
 #include <stdexcept>
 #include <map>
 #include <utility>
+#include <vector>
 
 BookingManager::BookingManager() = default;
 
@@ -30,7 +30,8 @@ const std::map<int, Booking>& BookingManager::getBookings() const {
 }
 
 int BookingManager::createBooking(int sessionId, int row, int seatNumber) {
-    auto it = sessions_.find(sessionId);
+    std::map<int, std::shared_ptr<Session>>::iterator it =
+        sessions_.find(sessionId);
 
     if (it == sessions_.end()) {
         throw std::invalid_argument("Session not found");
@@ -59,12 +60,11 @@ int BookingManager::createBooking(int sessionId, int row, int seatNumber) {
         Ticket(ticketId, sessionId, row, seatNumber, price)
     );
 
-    // Сначала сохраняем бронирование в SQLite.
+    // Сначала записываем бронь в базу. Если запись не получится,
+    // место в зале останется свободным.
     database_.saveBooking(booking);
 
-    // Затем обновляем состояние программы.
     session.occupySeat(row, seatNumber);
-
     bookings_.emplace(bookingId, std::move(booking));
 
     ++nextBookingId_;
@@ -74,7 +74,8 @@ int BookingManager::createBooking(int sessionId, int row, int seatNumber) {
 }
 
 void BookingManager::cancelBooking(int bookingId) {
-    auto bookingIt = bookings_.find(bookingId);
+    std::map<int, Booking>::iterator bookingIt =
+        bookings_.find(bookingId);
 
     if (bookingIt == bookings_.end()) {
         throw std::invalid_argument("Booking not found");
@@ -84,12 +85,12 @@ void BookingManager::cancelBooking(int bookingId) {
         throw std::runtime_error("Booking is already cancelled");
     }
 
-    // Сначала сохраняем отмену в SQLite.
     database_.cancelBooking(bookingId);
 
-    // Освобождаем места.
+    // Освобождаем места, которые были указаны в билетах.
     for (const Ticket& ticket : bookingIt->second.getTickets()) {
-        auto sessionIt = sessions_.find(ticket.getSessionId());
+        std::map<int, std::shared_ptr<Session>>::iterator sessionIt =
+            sessions_.find(ticket.getSessionId());
 
         if (sessionIt != sessions_.end()) {
             sessionIt->second->releaseSeat(
@@ -109,12 +110,13 @@ void BookingManager::restoreBookings() {
     std::map<int, bool> bookingStatuses;
 
     for (const StoredTicket& stored : storedTickets) {
-        // Находим сеанс.
-        auto sessionIt = sessions_.find(stored.sessionId);
+        std::map<int, std::shared_ptr<Session>>::iterator sessionIt =
+            sessions_.find(stored.sessionId);
 
-        // Создаём бронирование, если его ещё нет.
-        auto bookingIt = bookings_.find(stored.bookingId);
+        std::map<int, Booking>::iterator bookingIt =
+            bookings_.find(stored.bookingId);
 
+        // Один заказ может содержать несколько билетов.
         if (bookingIt == bookings_.end()) {
             bookingIt = bookings_.emplace(
                 stored.bookingId,
@@ -122,7 +124,6 @@ void BookingManager::restoreBookings() {
             ).first;
         }
 
-        // Восстанавливаем билет.
         bookingIt->second.addTicket(
             Ticket(
                 stored.ticketId,
@@ -135,7 +136,7 @@ void BookingManager::restoreBookings() {
 
         bookingStatuses[stored.bookingId] = stored.active;
 
-        // Занимаем место только для активного бронирования.
+        // Занятые места восстанавливаем только для действующих броней.
         if (stored.active && sessionIt != sessions_.end()) {
             if (sessionIt->second->isSeatAvailable(
                     stored.row,
@@ -152,7 +153,7 @@ void BookingManager::restoreBookings() {
             }
         }
 
-        // Обновляем счётчики ID, чтобы не создавать дубликаты.
+        // Следующие номера должны быть больше тех, что уже есть в базе.
         nextBookingId_ = std::max(
             nextBookingId_,
             stored.bookingId + 1
@@ -164,8 +165,8 @@ void BookingManager::restoreBookings() {
         );
     }
 
-    // Отменяем бронирования только после восстановления всех билетов.
-    for (const auto& status : bookingStatuses) {
+    // Статус меняем после загрузки всех билетов бронирования.
+    for (const std::pair<const int, bool>& status : bookingStatuses) {
         if (!status.second) {
             bookings_.at(status.first).cancel();
         }
