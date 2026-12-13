@@ -103,7 +103,6 @@ int main() {
         BookingManager manager;
         std::mutex managerMutex;
 
-        // ---------------- ФИЛЬМЫ ----------------
 
         auto interstellar = std::make_shared<Movie>(
             1, "Interstellar", "Sci-fi", 169
@@ -121,12 +120,10 @@ int main() {
             4, "The Matrix", "Action", 136
         );
 
-        // ---------------- ЗАЛЫ ----------------
 
         auto hall1 = createHall(1, "Hall 1");
         auto hall2 = createHall(2, "Hall 2");
 
-        // ---------------- СЕАНСЫ ----------------
         // У каждого сеанса собственная занятость мест.
 
         manager.addSession(std::make_shared<Session>(
@@ -169,7 +166,6 @@ int main() {
             "2026-12-22 19:30", 300.0
         ));
 
-        // ---------------- HTTP API ----------------
 
         httplib::Server server;
 
@@ -294,13 +290,12 @@ int main() {
             }
         );
 
-        std::cout << "====================================\n";
         std::cout << "       CINEMA BOOKING SERVER        \n";
-        std::cout << "====================================\n";
+ 
         std::cout << "Films: 4\n";
         std::cout << "Sessions: 8\n";
         std::cout << "Server: http://localhost:8080\n";
-        std::cout << "====================================\n";
+
 
         if (!server.listen("0.0.0.0", 8080)) {
             std::cerr << "Failed to start server on port 8080\n";
